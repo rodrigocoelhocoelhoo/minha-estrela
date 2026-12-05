@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uma estrela para você</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0a0a; }
+  canvas { display: block; width: 100%; height: 100%; }
+  /* botão de play no centro */
+  #play { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+          width: 90px; height: 90px; border-radius: 50%; cursor: pointer;
+          background: #0a0a0a; border: 3px solid #ff1a3c; box-shadow: 0 0 25px #ff1a3c; }
+  #play::after { content: ''; position: absolute; left: 33px; top: 24px;
+          border-style: solid; border-width: 18px 0 18px 30px;
+          border-color: transparent transparent transparent #ff1a3c; }
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+<button id="play" aria-label="Tocar animação"></button>
+<script>
+// ===== AJUSTES (mude os números aqui) =====
+const COR = '#ff1a3c';        // vermelho do contorno e das partículas
+const TEMPO_TRACO = 3;        // segundos para desenhar o contorno
+const QUANTIDADE = 700;       // número de partículas
+const TAMANHO = 0.42;         // tamanho da estrela (0.2 a 0.48)
+
+const tela = document.getElementById('tela');
+const c = tela.getContext('2d');
+let L, A, pontos, particulas, inicio = null;
+
+// Calcula os 10 vértices da estrela (5 pontas + 5 cantos internos)
+function criarEstrela() {
+  const R = Math.min(L, A) * TAMANHO;
+  const lista = [];
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI / 2 + i * Math.PI / 5;
+    const r = i % 2 === 0 ? R : R * 0.42;
+    lista.push({ x: L / 2 + Math.cos(ang) * r, y: A / 2 + Math.sin(ang) * r });
+  }
+  return lista;
+}
+
+// Diz se um ponto está dentro da estrela
+function dentro(x, y) {
+  let d = false;
+  for (let i = 0, j = pontos.length - 1; i < pontos.length; j = i++) {
+    const a = pontos[i], b = pontos[j];
+    if ((a.y > y) !== (b.y > y) &&
+        x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) d = !d;
+  }
+  return d;
+}
+
+// Cada partícula nasce em um ponto dentro da estrela
+function criarParticulas() {
+  const R = Math.min(L, A) * TAMANHO;
+  const lista = [];
+  while (lista.length < QUANTIDADE) {
+    const dx = L / 2 + (Math.random() * 2 - 1) * R;
+    const dy = A / 2 + (Math.random() * 2 - 1) * R;
+    if (!dentro(dx, dy)) continue;
+    lista.push({
+      dx, dy,                              // nasce já no lugar, dentro da estrela
+      atraso: Math.random() * 2,           // surgem aos poucos
+      duracao: 0.6 + Math.random(),
+      raio: 1 + Math.random() * 1.8,
+      fase: Math.random() * 6.28
+    });
+  }
+  return lista;
+}
+
+// Ajusta ao tamanho da tela (e deixa nítido no celular)
+function ajustar() {
+  const p = Math.min(window.devicePixelRatio || 1, 2);
+  L = window.innerWidth;
+  A = window.innerHeight;
+  tela.width = L * p;
+  tela.height = A * p;
+  c.setTransform(p, 0, 0, p, 0, 0);
+  pontos = criarEstrela();
+  particulas = criarParticulas();
+}
+
+// FASE 1: desenha o contorno até a fração "progresso" (0 a 1)
+function desenharContorno(progresso, brilho) {
+  const total = progresso * 10;
+  c.beginPath();
+  c.moveTo(pontos[0].x, pontos[0].y);
+  let fx = pontos[0].x, fy = pontos[0].y;
+  for (let i = 0; i < 10 && i < total; i++) {
+    const a = pontos[i], b = pontos[(i + 1) % 10];
+    const f = Math.min(total - i, 1);
+    fx = a.x + (b.x - a.x) * f;
+    fy = a.y + (b.y - a.y) * f;
+    c.lineTo(fx, fy);
+  }
+  if (progresso >= 1) c.closePath();
+  c.strokeStyle = COR;
+  c.lineWidth = 3;
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  c.shadowColor = COR;
+  c.shadowBlur = brilho;
+  c.stroke();
+  // ponto de luz na ponta do traço
+  if (progresso < 1) {
+    c.beginPath();
+    c.arc(fx, fy, 4, 0, 6.28);
+    c.fillStyle = '#fff';
+    c.fill();
+  }
+}
+
+// FASE 2: partículas surgem dentro da estrela
+function desenharParticulas(t) {
+  c.shadowBlur = 0;   // sem sombra aqui para não travar o celular
+  for (const q of particulas) {
+    const k = Math.min(Math.max((t - q.atraso) / q.duracao, 0), 1);
+    if (k === 0) continue;
+    const tremor = Math.sin(t * 2 + q.fase) * 0.8;
+    c.globalAlpha = k;                  // aparece suavemente
+    c.fillStyle = COR;
+    c.beginPath();
+    c.arc(q.dx + tremor, q.dy, q.raio * k, 0, 6.28);   // e cresce
+    c.fill();
+  }
+  c.globalAlpha = 1;
+}
+
+// Repete a cada quadro
+function animar(agora) {
+  if (inicio === null) inicio = agora;
+  const t = (agora - inicio) / 1000;
+  c.shadowBlur = 0;
+  c.fillStyle = '#0a0a0a';
+  c.fillRect(0, 0, L, A);
+
+  const t2 = t - TEMPO_TRACO;   // tempo desde o início da fase 2
+  let brilho = 18;
+  if (t2 > 0) {
+    desenharParticulas(t2);
+    if (t2 > 4) {               // pulsar suave no final
+      const entrada = Math.min(t2 - 4, 1);
+      const onda = (1 - Math.cos((t2 - 4) * 2.5)) / 2;
+      brilho = 18 + 30 * onda * entrada;
+      const R = Math.min(L, A) * TAMANHO * 1.3;
+      const g = c.createRadialGradient(L / 2, A / 2, 0, L / 2, A / 2, R);
+      g.addColorStop(0, 'rgba(255,26,60,' + 0.25 * onda * entrada + ')');
+      g.addColorStop(1, 'rgba(255,26,60,0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, L, A);
+    }
+  }
+  desenharContorno(Math.min(t / TEMPO_TRACO, 1), brilho);
+  requestAnimationFrame(animar);
+}
+
+// Botão de play: começa a animação
+const play = document.getElementById('play');
+let tocando = false;
+play.addEventListener('click', () => {
+  play.style.display = 'none';
+  tocando = true;
+  inicio = null;
+  requestAnimationFrame(animar);
+});
+// Depois de começar, tocar na tela reinicia
+tela.addEventListener('click', () => { if (tocando) inicio = null; });
+
+// Só refaz se a largura mudar ou a altura mudar muito (barra do navegador não reinicia)
+window.addEventListener('resize', () => {
+  if (window.innerWidth !== L || Math.abs(window.innerHeight - A) > 150) ajustar();
+  else { tela.style.height = A + 'px'; }
+});
+
+ajustar();   // a tela fica escura até apertar o play
+</script>
+</body>
+</html>
